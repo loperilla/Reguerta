@@ -38,7 +38,13 @@ class LoginViewModelTest {
     @BeforeEach
     fun setUp() {
         loginUseCase = mockk()
-        viewModel = LoginViewModel(loginUseCase)
+        viewModel = LoginViewModel(
+            loginUseCase,
+            clock = mockk(),
+            dataStore = mockk(relaxed = true),
+            getOrCreateDeviceIdUseCase = mockk(),
+            updateUserDeviceSnapshotUseCase = mockk()
+        )
     }
 
     @AfterEach

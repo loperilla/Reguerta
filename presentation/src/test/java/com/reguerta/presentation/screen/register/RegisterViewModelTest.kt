@@ -37,7 +37,12 @@ class RegisterViewModelTest {
     @BeforeEach
     fun setUp() {
         registerUseCase = mockk()
-        viewModel = RegisterViewModel(registerUseCase)
+        viewModel = RegisterViewModel(
+            registerUseCase,
+            dataStore = mockk(relaxed = true),
+            getOrCreateDeviceIdUseCase = mockk(),
+            updateUserDeviceSnapshotUseCase = mockk()
+        )
     }
 
     @AfterEach

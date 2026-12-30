@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Tests
+- 2026-12-30 | ✅ test(auth): supply missing view model dependencies
+
 ### Documentation
 - 2026-07-30 | 📝 docs(android): add project documentation
 
