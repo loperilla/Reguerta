@@ -9,7 +9,6 @@ import com.reguerta.data.firebase.firestore.products.ProductsService
 import com.reguerta.data.firebase.firestore.users.UsersCollectionService
 import com.reguerta.domain.repository.ConfigRepositoryImpl
 import com.reguerta.domain.model.mapper.MeasureMapper
-import com.reguerta.domain.model.NewOrderModel
 import com.reguerta.domain.time.ClockProvider
 import com.reguerta.domain.usecase.auth.CheckCurrentUserLoggedUseCase
 import com.reguerta.domain.usecase.auth.LoginUseCase
@@ -175,14 +174,6 @@ object DomainDi {
         productsService: ProductsService,
         ordersService: OrdersService
     ) = OrderReceivedModel(orderLinesService, productsService, ordersService)
-
-    @Provides
-    fun provideNewOrderModel(
-        productsService: ProductsService,
-        ordersService: OrdersService,
-        orderLinesServices: OrderLinesService
-    ) = NewOrderModel(productsService, ordersService, orderLinesServices)
-
 
     @Provides
     fun provideSyncProductsUseCase(

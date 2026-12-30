@@ -5,7 +5,7 @@ import com.reguerta.domain.model.Measure
 import com.reguerta.domain.model.ProductWithOrderLine
 import com.reguerta.domain.model.interfaces.Product
 import com.reguerta.domain.model.OrderLineReceived
-import java.time.DayOfWeek
+import com.reguerta.domain.model.OrderWindow
 
 /*****
  * Project: Reguerta
@@ -30,13 +30,12 @@ data class NewOrderState(
     val ordersFromExistingOrder: Map<Product, List<OrderLineReceived>> = emptyMap(),
     val orderLinesByCompanyName: Map<String, List<OrderLineReceived>> = emptyMap(),
     val productsGroupedByCompany: Map<String, List<Product>> = emptyMap(),
-    val currentDay: DayOfWeek = DayOfWeek.MONDAY,
     val measures: List<Measure> = emptyList(),
     val containers: List<Container> = emptyList(),
     val kgMangoes: Int = 0,
     val kgAvocados: Int = 0,
     val loadingMessage: String? = null,
-    val flow: OrderFlow? = null,
+    val window: OrderWindow? = null,
     val showSearch: Boolean = false,
     val searchQuery: String = ""
 )
@@ -47,11 +46,12 @@ enum class PopupType {
     ORDER_ADDED,
     MISSING_COMMIT
 }
-enum class OrderFlow { CURRENT_WEEK, LAST_WEEK }
 enum class NewOrderUiMode {
     LOADING,
     SELECT_PRODUCTS,
     EDIT_ORDER,
     SHOW_PREVIOUS_ORDER,
+    EMPTY,
+    RESERVED,
     ERROR
 }

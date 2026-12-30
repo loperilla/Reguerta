@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.util.fastForEachIndexed
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reguerta.presentation.screen.OrderDateEffect
 import com.reguerta.domain.model.interfaces.Product
 import com.reguerta.domain.model.OrderLineReceived
 import com.reguerta.domain.model.getAmount
@@ -62,6 +63,7 @@ fun receivedOrdersScreen(
 ) {
     val viewModel = hiltViewModel<ReceivedOrdersViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    OrderDateEffect(viewModel::refreshDate)
 
     if (state.goOut) {
         navigateTo(Routes.HOME.route)

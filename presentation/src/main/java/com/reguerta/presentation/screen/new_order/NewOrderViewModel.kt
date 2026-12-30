@@ -3,29 +3,33 @@ package com.reguerta.presentation.screen.new_order
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reguerta.domain.enums.ContainerType
-import com.reguerta.domain.enums.WeekDay
-import com.reguerta.domain.enums.afterDays
-import com.reguerta.domain.enums.toWeekDay
 import com.reguerta.domain.model.CommonProduct
-import com.reguerta.domain.model.OrderLineProduct
-import com.reguerta.domain.model.ProductWithOrderLine
 import com.reguerta.domain.model.NewOrderModel
+import com.reguerta.domain.model.OrderLineProduct
+import com.reguerta.domain.model.OrderPhase
+import com.reguerta.domain.model.OrderWindow
+import com.reguerta.domain.model.ProductWithOrderLine
 import com.reguerta.domain.model.interfaces.Product
+import com.reguerta.domain.time.ClockProvider
 import com.reguerta.domain.usecase.auth.CheckCurrentUserLoggedUseCase
+import com.reguerta.domain.usecase.config.GetDeliveryDayUseCase
+import com.reguerta.domain.usecase.config.UpdateTableTimestampsUseCase
 import com.reguerta.domain.usecase.containers.GetAllContainersUseCase
 import com.reguerta.domain.usecase.measures.GetAllMeasuresUseCase
 import com.reguerta.domain.usecase.orderlines.MapOrderLinesWithProductsUseCase
 import com.reguerta.domain.usecase.products.CheckCommitmentsUseCase
 import com.reguerta.domain.usecase.products.GetAvailableProductsUseCase
 import com.reguerta.domain.usecase.products.UpdateProductStockUseCase
-import com.reguerta.domain.usecase.config.UpdateTableTimestampsUseCase
-import com.reguerta.domain.usecase.config.GetDeliveryDayUseCase
-import com.reguerta.domain.usecase.week.GetCurrentDayOfWeekUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.Normalizer
+import javax.inject.Inject
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,20 +37,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import java.text.Normalizer
-import java.time.DayOfWeek
-import javax.inject.Inject
-import kotlin.math.roundToInt
 
 /*****
  * Project: Reguerta
@@ -59,7 +51,7 @@ import kotlin.math.roundToInt
 class NewOrderViewModel @Inject constructor(
     private val orderModel: NewOrderModel,
     private val getAvailableProductsUseCase: GetAvailableProductsUseCase,
-    private val getCurrentDayOfWeekUseCase: GetCurrentDayOfWeekUseCase,
+    private val clock: ClockProvider,
     private val getAllMeasuresUseCase: GetAllMeasuresUseCase,
     private val getAllContainersUseCase: GetAllContainersUseCase,
     private val updateProductStockUseCase: UpdateProductStockUseCase,
@@ -72,223 +64,87 @@ class NewOrderViewModel @Inject constructor(
     private var _state: MutableStateFlow<NewOrderState> = MutableStateFlow(NewOrderState())
     val state: StateFlow<NewOrderState> = _state.asStateFlow()
 
-    private lateinit var initialCommonProducts: List<CommonProduct>
+    private var initialCommonProducts: List<CommonProduct> = emptyList()
 
-    private var hasForcedReload = false
-    private var fallbackJob: Job? = null
+    private var loadJob: Job? = null
     private var searchJob: Job? = null
-    private val reloadMutex = Mutex()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
-            determineAndExecuteFlow()
-            startFallbackReloads()
-            viewModelScope.launch {
-                state
-                    .map { it.uiState }
-                    .distinctUntilChanged()
-                    .onEach { ui ->
-                        if (ui != NewOrderUiMode.LOADING) {
-                            fallbackJob?.cancel()
-                        }
-                    }
-                    .launchIn(viewModelScope)
-            }
-        }
+        reload()
     }
 
-    // Determina el flujo principal según el día y el usuario autenticado
-    private suspend fun determineAndExecuteFlow() {
-        Timber.i("SYNC_SYNC_INIT - Entrando en determineAndExecuteFlow()")
-        _state.update { it.copy(uiState = NewOrderUiMode.LOADING) }
-        val today = getCurrentDayOfWeekUseCase()
-        val deliveryDay = getDeliveryDayUseCase()
-        val isNewOrder = isNewOrderBranch(today, deliveryDay)
-        Timber.i("SYNC_FLOW_BRANCH - Día actual: $today, deliveryDay: $deliveryDay, isNewOrderBranch: $isNewOrder")
-
-        val fixedFlow = if (isNewOrder) OrderFlow.CURRENT_WEEK else OrderFlow.LAST_WEEK
-        _state.update { it.copy(currentDay = today, flow = fixedFlow) }
-
-        val currentUserResult = checkCurrentUserLoggedUseCase()
-        val currentUser = currentUserResult.getOrNull()
-        if (currentUser == null) {
-            Timber.w("SYNC_SYNC_INIT - currentUser es null, abortando flujo")
-            _state.update {
-                it.copy(
-                    uiState = NewOrderUiMode.ERROR,
-                    errorMessage = "Usuario no autenticado"
-                )
-            }
-            return
-        }
-
-        _state.update {
-            it.copy(
-                kgMangoes = currentUser.tropical1.roundToInt(),
-                kgAvocados = currentUser.tropical2.roundToInt()
-            )
-        }
-
-        if (isNewOrder) {
-            Timber.i("SYNC_SYNC_FLOW: Ejecutando flujo de NUEVO PEDIDO (current week orders)")
-            handleCurrentWeekOrders()
-        } else {
-            Timber.i("SYNC_SYNC_FLOW: Ejecutando flujo de PEDIDO ANTERIOR (last week orders)")
-            handleLastWeekOrders()
-        }
+    fun refreshDate() {
+        val window = state.value.window ?: return
+        if (window.date != clock.today()) reload()
     }
 
-    private fun startFallbackReloads() {
-        fallbackJob?.cancel()
-        fallbackJob = viewModelScope.launch {
-            // 1er chequeo a los 5s
-            delay(5_000)
-            if (state.value.uiState == NewOrderUiMode.LOADING) {
-                // solo si no hay otro reload en curso
-                if (!reloadMutex.isLocked) {
-                    reloadMutex.withLock {
-                        if (state.value.uiState == NewOrderUiMode.LOADING) {
-                            forceReloadOnce()
-                        }
-                    }
+    private fun reload() {
+        loadJob?.cancel()
+        searchJob?.cancel()
+        initialCommonProducts = emptyList()
+        _state.value = NewOrderState()
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val deliveryDay = getDeliveryDayUseCase()
+                val window = OrderWindow(clock.today(), deliveryDay)
+                currentCoroutineContext().ensureActive()
+                _state.update { it.copy(window = window) }
+                if (window.phase == OrderPhase.RESERVED) {
+                    _state.update { it.copy(uiState = NewOrderUiMode.RESERVED) }
+                    return@launch
                 }
-                // 2º chequeo a los 10s totales
-                delay(5_000)
-                if (state.value.uiState == NewOrderUiMode.LOADING) {
-                    if (!reloadMutex.isLocked) {
-                        reloadMutex.withLock {
-                            if (state.value.uiState == NewOrderUiMode.LOADING) {
-                                forceReloadOnce()
-                            }
-                        }
-                    }
+
+                val user = checkCurrentUserLoggedUseCase().getOrThrow()
+                currentCoroutineContext().ensureActive()
+                _state.update {
+                    it.copy(
+                        kgMangoes = user.tropical1.roundToInt(),
+                        kgAvocados = user.tropical2.roundToInt()
+                    )
                 }
+                val hasLines = orderModel.loadOrder(window).getOrThrow()
+                currentCoroutineContext().ensureActive()
+                when {
+                    hasLines -> observeOrderLines(isEdit = window.phase == OrderPhase.OPEN)
+                    window.phase == OrderPhase.PREVIOUS ->
+                        _state.update { it.copy(uiState = NewOrderUiMode.EMPTY) }
+                    orderModel.canEdit() -> {
+                        loadAvailableProducts()
+                        currentCoroutineContext().ensureActive()
+                        if (!orderModel.canEdit()) return@launch reload()
+                        _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) }
+                    }
+                    else -> _state.update { it.copy(uiState = NewOrderUiMode.ERROR) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Error al consultar el pedido")
+                _state.update { it.copy(uiState = NewOrderUiMode.ERROR) }
+            }
+        }
+        loadJob = job
+        // Evita duplicar la creación de cabeceras cuando una consulta tarda en responder.
+        viewModelScope.launch {
+            delay(15_000)
+            if (loadJob === job && state.value.uiState == NewOrderUiMode.LOADING) {
+                job.cancel()
+                _state.update { it.copy(uiState = NewOrderUiMode.ERROR) }
             }
         }
     }
 
-
-    // Carga los productos disponibles, sin reintentos ni transición a ERROR
-    private suspend fun loadAvailableProducts(getAvailableProductsUseCase: GetAvailableProductsUseCase): Boolean {
-        Timber.i("SYNC_SYNC_FORCE_RELOAD - Ejecutando loadAvailableProducts()")
-        return try {
-            Timber.i("SYNC_LOAD_PRODUCTS - Intento 0: Cargando desde servidor para evitar cache obsoleta")
-            val availableProducts = runCatching {
-                getAvailableProductsUseCase(forceFromServer = true).first()
-            }.getOrElse { serverError ->
-                Timber.w(serverError, "SYNC_LOAD_PRODUCTS - Fallo servidor; fallback a cache/listener")
-                getAvailableProductsUseCase().first()
-            }
-            Timber.i("SYNC_LOAD_PRODUCTS - Productos obtenidos (${availableProducts.size}): $availableProducts")
-
-            // Inicializar siempre, aunque la lista sea vacía
-            if (::initialCommonProducts.isInitialized && initialCommonProducts == availableProducts) {
-                Timber.i("SYNC_INIT_COMMON_PRODUCTS - Lista idéntica a la previa; sin cambios")
-            } else {
-                initialCommonProducts = availableProducts
-                Timber.i("SYNC_INIT_COMMON_PRODUCTS - Productos inicializados (${initialCommonProducts.size}): $initialCommonProducts")
-            }
-
-            // Reconstruir listas y filtros (deja la UI lista para SELECT_PRODUCTS)
-            applySearchFilter()
-            Timber.i("SYNC_Productos recargados: ${availableProducts.size}")
-            true
+    private suspend fun loadAvailableProducts() {
+        initialCommonProducts = try {
+            getAvailableProductsUseCase(forceFromServer = true).first()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Timber.e(e, "SYNC_ERROR_LOAD_PRODUCTS - ${e.message}")
-            // Degradación amable: mostramos pantalla de selección con lista vacía
-            if (!::initialCommonProducts.isInitialized) {
-                initialCommonProducts = emptyList()
-                Timber.w("SYNC_INIT_COMMON_PRODUCTS - Inicializamos lista vacía por error en carga")
-            }
-            applySearchFilter()
-            Timber.w("SYNC_RECOVERY - Mostrando pantalla de selección con lista vacía por error al cargar productos")
-            true
+            Timber.w(e, "No se pudo actualizar el catálogo desde el servidor")
+            getAvailableProductsUseCase().first()
         }
+        applySearchFilter()
     }
-
-    // Maneja el flujo de pedidos de la semana pasada
-    private suspend fun handleLastWeekOrders() {
-        Timber.i("SYNC_SYNC_handleLastWeekOrders: comprobando si existe pedido anterior...")
-        orderModel.checkIfExistLastWeekOrderInFirebase().fold(
-            onSuccess = { existOrder ->
-                if (existOrder) {
-                    observeOrderLines(isEdit = false)
-                } else {
-                    Timber.w("SYNC_FLOW_LAST_WEEK - No hay pedido anterior. Fallback a SELECT_PRODUCTS")
-                    val success = loadAvailableProducts(getAvailableProductsUseCase)
-                    if (success) {
-                        _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) }
-                    } else {
-                        _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) } // garantizamos navegación
-                    }
-                }
-            },
-            onFailure = {
-                Timber.e(it, "SYNC_ERROR_HANDLE_ORDER - ${it.message}")
-                Timber.e(it, "SYNC_SYNC_handleLastWeekOrders - onFailure: ${it.message}")
-                handleError(it)
-                Timber.e("SYNC_UI_STATE - Cambiando a ERROR. Estado actual: $_state")
-                _state.update { orderState ->
-                    orderState.copy(
-                        uiState = NewOrderUiMode.ERROR,
-                        errorMessage = orderState.errorMessage ?: "Error desconocido"
-                    )
-                }
-            }
-        )
-    }
-
-    // Maneja el flujo de pedidos de la semana actual
-    private suspend fun handleCurrentWeekOrders() {
-        Timber.i("SYNC_SYNC_handleCurrentWeekOrders: comprobando si existe pedido actual...")
-        orderModel.checkIfExistOrderInFirebase().fold(
-            onSuccess = { existOrder ->
-                if (existOrder) {
-                    observeOrderLines(isEdit = true)
-                } else {
-                    Timber.i("SYNC_SYNC_handleCurrentWeekOrders - No hay pedido actual, no se ejecuta loadNewOrderLines() para no sobreescribir productos disponibles.")
-                    val success = loadAvailableProducts(getAvailableProductsUseCase)
-                    if (success) {
-                        _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) }
-                    } else {
-                        Timber.e("SYNC_UI_STATE - Cambiando a ERROR. Estado actual: $_state")
-                        _state.update {
-                            it.copy(
-                                uiState = NewOrderUiMode.ERROR,
-                                errorMessage = "No se pudieron cargar productos disponibles"
-                            )
-                        }
-                        Timber.w("SYNC_SYNC_WARNING - No se pudieron cargar productos disponibles correctamente")
-                    }
-                }
-            },
-            onFailure = {
-                Timber.e(it, "SYNC_ERROR_HANDLE_ORDER - ${it.message}")
-                Timber.e(it, "SYNC_SYNC_handleCurrentWeekOrders - onFailure: ${it.message}")
-                handleError(it)
-                Timber.e("SYNC_UI_STATE - Cambiando a ERROR. Estado actual: $_state")
-                _state.update { orderState ->
-                    orderState.copy(
-                        uiState = NewOrderUiMode.ERROR,
-                        errorMessage = orderState.errorMessage ?: "Error desconocido"
-                    )
-                }
-            }
-        )
-    }
-
-    // Maneja errores y actualiza el estado de error
-    private fun handleError(throwable: Throwable) {
-        Timber.e(throwable, "SYNC_ERROR_HANDLE - ${throwable.message}")
-        _state.update {
-            it.copy(
-                uiState = NewOrderUiMode.ERROR,
-                errorMessage = throwable.message ?: "Error desconocido"
-            )
-        }
-        throwable.printStackTrace()
-    }
-
 
     // Helper to normalize strings for diacritics-insensitive search
     private fun String.foldSearch(): String {
@@ -311,7 +167,6 @@ class NewOrderViewModel @Inject constructor(
                 productList.add(common)
             }
         }
-        Timber.i("SYNC_INIT_COMMON_PRODUCTS - Productos inicializados (${initialCommonProducts.size}): $initialCommonProducts")
         val filteredList = if (!filterQuery.isNullOrBlank()) {
             val q = filterQuery.foldSearch()
             productList.filter { p ->
@@ -332,8 +187,8 @@ class NewOrderViewModel @Inject constructor(
     }
 
     private suspend fun applySearchFilter() {
-        if (!::initialCommonProducts.isInitialized) return
         val currentOrderLines = orderModel.getOrderLinesList()
+        currentCoroutineContext().ensureActive()
         // reconstruye la lista fusionada + aplica el filtro activo (puede ser cadena vacía)
         buildProductWithOrderList(
             orderList = currentOrderLines,
@@ -343,7 +198,19 @@ class NewOrderViewModel @Inject constructor(
 
     // Maneja los eventos de la UI relacionados con la creación de pedidos
     fun onEvent(newEvent: NewOrderEvent) {
+        val window = state.value.window
         viewModelScope.launch(Dispatchers.IO) {
+            if (newEvent != NewOrderEvent.GoOut && newEvent != NewOrderEvent.HideDialog) {
+                val expectedMode = when (newEvent) {
+                    NewOrderEvent.DeleteOrder, NewOrderEvent.ShowAreYouSureDeleteOrder -> NewOrderUiMode.EDIT_ORDER
+                    else -> NewOrderUiMode.SELECT_PRODUCTS
+                }
+                if (state.value.uiState != expectedMode || window != state.value.window) return@launch
+                if (!orderModel.canEdit()) {
+                    reload()
+                    return@launch
+                }
+            }
             when (newEvent) {
                 is NewOrderEvent.GoOut -> {
                     _state.update { it.copy(goOut = true, showSearch = false, searchQuery = "") }
@@ -460,6 +327,7 @@ class NewOrderViewModel @Inject constructor(
                     val checkResult = checkCommitmentsUseCase(productsInOrder)
 
                     if (checkResult.isSuccess) {
+                        if (!confirmWindow(window)) return@launch
                         orderModel.pushOrderLinesToFirebase(updatedProductsOrderLineList).fold(
                             onSuccess = {
                                 updateTableTimestampsUseCase("orders")
@@ -467,8 +335,13 @@ class NewOrderViewModel @Inject constructor(
                                 _state.update { it.copy(isOrdering = false) }
                             },
                             onFailure = { throwable ->
-                                throwable.printStackTrace()
-                                _state.update { it.copy(isOrdering = false) }
+                                _state.update {
+                                    it.copy(
+                                        isOrdering = false,
+                                        showPopup = PopupType.MISSING_COMMIT,
+                                        errorMessage = throwable.message ?: "No se pudo confirmar el pedido"
+                                    )
+                                }
                             }
                         )
                     } else {
@@ -485,7 +358,12 @@ class NewOrderViewModel @Inject constructor(
 
                 NewOrderEvent.DeleteOrder -> {
                     _state.update { it.copy(isDeletingOrder = true) }
+                    if (!confirmWindow(window)) return@launch
                     for (orderLines in state.value.ordersFromExistingOrder.values.flatten()) {
+                        if (!orderModel.canEdit()) {
+                            reload()
+                            return@launch
+                        }
                         val product = initialCommonProducts.find { it.id == orderLines.product.id }
                         product?.let {
                             updateProductStockUseCase(
@@ -519,152 +397,50 @@ class NewOrderViewModel @Inject constructor(
         }
     }
 
-    // Recarga los datos principales del pedido y productos
-    private fun forceReload() {
-        Timber.i("SYNC_SYNC_FORCE_RELOAD - Ejecutando forceReload()")
-        viewModelScope.launch(Dispatchers.IO) {
-            val today = getCurrentDayOfWeekUseCase()
-            val deliveryDay = getDeliveryDayUseCase()
-            val isNewOrder = isNewOrderBranch(today, deliveryDay)
+    private suspend fun confirmWindow(expected: OrderWindow?): Boolean {
+        if (expected == null || state.value.window != expected) return false
+        val deliveryDay = try {
+            getDeliveryDayUseCase()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (state.value.window != expected) return false
+            loadJob?.cancel()
+            _state.value = NewOrderState(uiState = NewOrderUiMode.ERROR)
+            return false
+        }
+        if (state.value.window != expected) return false
+        if (expected != OrderWindow(clock.today(), deliveryDay) || !orderModel.canEdit()) {
+            reload()
+            return false
+        }
+        return true
+    }
+
+    private suspend fun observeOrderLines(isEdit: Boolean) {
+        val measures = getAllMeasuresUseCase()
+        val containers = getAllContainersUseCase()
+        if (isEdit) {
+            initialCommonProducts = getAvailableProductsUseCase().firstOrNull().orEmpty()
+        }
+        orderModel.observeOrderLines().collectLatest { lines ->
+            currentCoroutineContext().ensureActive()
+            val mapped = if (isEdit) mapOrderLinesWithProductsUseCase(lines, initialCommonProducts) else lines
+            val mode = when {
+                !isEdit && mapped.isEmpty() -> NewOrderUiMode.EMPTY
+                !isEdit -> NewOrderUiMode.SHOW_PREVIOUS_ORDER
+                orderModel.canEdit() -> NewOrderUiMode.EDIT_ORDER
+                else -> NewOrderUiMode.ERROR
+            }
             _state.update {
                 it.copy(
-                    currentDay = today,
-                    flow = if (isNewOrder) OrderFlow.CURRENT_WEEK else OrderFlow.LAST_WEEK
+                    measures = measures,
+                    containers = containers,
+                    orderLinesByCompanyName = mapped.groupBy { line -> line.companyName }.toSortedMap(),
+                    ordersFromExistingOrder = mapped.groupBy { line -> line.product },
+                    uiState = mode
                 )
             }
-            val result = withTimeoutOrNull(3_000) {
-                try {
-                    val currentUserResult = checkCurrentUserLoggedUseCase()
-                    val currentUser = currentUserResult.getOrNull() ?: return@withTimeoutOrNull
-                    _state.update {
-                        it.copy(
-                            currentDay = getCurrentDayOfWeekUseCase(),
-                            kgMangoes = currentUser.tropical1.roundToInt(),
-                            kgAvocados = currentUser.tropical2.roundToInt()
-                        )
-                    }
-                    try {
-                        val availableProducts =
-                            getAvailableProductsUseCase(forceFromServer = true).first()
-                        if (availableProducts.isNotEmpty()) {
-                            initialCommonProducts = availableProducts
-                            Timber.i("SYNC_INIT_COMMON_PRODUCTS - Productos inicializados (${initialCommonProducts.size}): $initialCommonProducts")
-                            val groupedByCompany =
-                                availableProducts.groupBy { it.companyName }.toSortedMap()
-                            _state.update {
-                                it.copy(
-                                    productsGroupedByCompany = groupedByCompany
-                                )
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Timber.e(e, "SYNC_SYNC_Error al forzar carga de productos en forceReload")
-                    }
-                    val job1 = async {
-                        withTimeoutOrNull(2_000) {
-                            val measureList = getAllMeasuresUseCase()
-                            _state.update { it.copy(measures = measureList) }
-                        }
-                    }
-                    val job2 = async {
-                        withTimeoutOrNull(2_000) {
-                            val containerList = getAllContainersUseCase()
-                            _state.update { it.copy(containers = containerList) }
-                        }
-                    }
-                    val job3 = async {
-                        withTimeoutOrNull(2_000) {
-                            when (state.value.flow) {
-                                OrderFlow.CURRENT_WEEK -> {
-                                    orderModel.checkIfExistOrderInFirebase().fold(
-                                        onSuccess = { existOrder ->
-                                            if (existOrder) {
-                                                handleCurrentWeekOrders()
-                                            } else {
-                                                if (loadAvailableProducts(getAvailableProductsUseCase)) {
-                                                    _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) }
-                                                }
-                                            }
-                                        },
-                                        onFailure = { throwable ->
-                                            Timber.e(throwable, "SYNC_FORCE_RELOAD - fallo comprobando pedido actual")
-                                            _state.update {
-                                                it.copy(
-                                                    uiState = NewOrderUiMode.ERROR,
-                                                    errorMessage = throwable.message ?: "No se pudo comprobar el pedido actual"
-                                                )
-                                            }
-                                        }
-                                    )
-                                }
-                                OrderFlow.LAST_WEEK -> {
-                                    val existOrder = orderModel.checkIfExistLastWeekOrderInFirebase().getOrDefault(false)
-                                    if (existOrder) {
-                                        observeOrderLines(isEdit = false)
-                                    } else {
-                                        Timber.w("SYNC_FORCE_RELOAD - LAST_WEEK sin pedido. Fallback a SELECT_PRODUCTS")
-                                        val success = loadAvailableProducts(getAvailableProductsUseCase)
-                                        _state.update { it.copy(uiState = NewOrderUiMode.SELECT_PRODUCTS) }
-                                    }
-                                }
-                                null -> { /* ya cubierto arriba */ }
-                            }
-                        }
-                    }
-                    awaitAll(job1, job2, job3)
-                } finally {
-                    // No hay loader, pero aquí podría ponerse si se requiere
-                }
-            }
-            if (result == null) {
-                Timber.e("SYNC_SYNC_TIMEOUT: El ciclo principal del ViewModel ha excedido timeout. [forceReload]")
-            }
         }
-    }
-
-    private fun observeOrderLines(isEdit: Boolean = true) {
-        viewModelScope.launch(Dispatchers.IO) {
-            orderModel.getOrderLinesFromCurrentWeek().collectLatest { ordersReceived ->
-                Timber.i("SYNC_ORDERLINES_FLOW - Recibidas ${ordersReceived.size} orderlines del Flow")
-                // Eliminado log detallado de cada orderline para salida limpia
-                if (!::initialCommonProducts.isInitialized) {
-                    Timber.w("SYNC_initialCommonProducts NO inicializado, descargando productos antes de mapear orderlines")
-                    val availableProducts =
-                        getAvailableProductsUseCase().firstOrNull() ?: emptyList()
-                    initialCommonProducts = availableProducts
-                    // Eliminado log detallado de productos inicializados para salida limpia
-                }
-                val mappedOrderLines =
-                    mapOrderLinesWithProductsUseCase(ordersReceived, initialCommonProducts)
-                Timber.i("SYNC_ORDERLINES_FLOW - Orderlines mapeadas (${mappedOrderLines.size})")
-                val groupedByCompany = mappedOrderLines.groupBy { it.companyName }.toSortedMap()
-
-                val newUiState =
-                    if (isEdit) NewOrderUiMode.EDIT_ORDER else NewOrderUiMode.SHOW_PREVIOUS_ORDER
-
-                Timber.i("SYNC_ORDERLINES_FLOW - Estado actualizado: orderLinesByCompanyName=${groupedByCompany.size}, ordersFromExistingOrder=${mappedOrderLines.groupBy { it.product }.size}")
-                _state.update { orderState ->
-                    orderState.copy(
-                        orderLinesByCompanyName = groupedByCompany,
-                        ordersFromExistingOrder = mappedOrderLines.groupBy { it.product },
-                        uiState = newUiState
-                    )
-                }
-            }
-        }
-    }
-
-    fun forceReloadOnce() {
-        if (hasForcedReload) {
-            Timber.i("SYNC_DEBUG - forceReloadOnce() ya fue ejecutado, se omite.")
-            return
-        }
-        Timber.i("SYNC_DEBUG - Ejecutando forceReloadOnce() por primera vez")
-        hasForcedReload = true
-        forceReload()
     }
 }
-    // Helper to determine if we are in the new order branch window
-    private fun isNewOrderBranch(today: DayOfWeek, deliveryDay: WeekDay): Boolean {
-        return deliveryDay.afterDays().contains(today.toWeekDay())
-    }

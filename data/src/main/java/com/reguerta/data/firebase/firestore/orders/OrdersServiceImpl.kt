@@ -28,15 +28,15 @@ class OrdersServiceImpl @Inject constructor(
     private val dataStore: ReguertaDataStore,
     private val weekTime: WeekTime
 ) : OrdersService {
-    override suspend fun getOrderByUserId(): DataResult<OrderModel, DataError.Firebase> {
+    override suspend fun getOrCreateCurrentOrder(expectedWeek: Int): DataResult<OrderModel, DataError.Firebase> {
         return try {
             val uid = withContext(Dispatchers.IO) { dataStore.getStringByKey(UID_KEY) }
             val snapshot = collection
                 .whereEqualTo(USER_ID, uid)
-                .whereEqualTo(WEEK, weekTime.getCurrentWeek())
+                .whereEqualTo(WEEK, expectedWeek)
                 .get()
                 .await()
-            val document = snapshot.documents.firstOrNull() ?: return insertDefaultModel()
+            val document = snapshot.documents.firstOrNull() ?: return insertDefaultModel(expectedWeek)
             val orderModel = document.toObject(OrderModel::class.java)!!
             orderModel.id = document.id
             DataResult.Success(orderModel)
@@ -53,7 +53,8 @@ class OrdersServiceImpl @Inject constructor(
                 .whereEqualTo(WEEK, weekTime.getLastWeek())
                 .get()
                 .await()
-            val document = snapshot.documents.firstOrNull() ?: return insertDefaultModel()
+            val document = snapshot.documents.firstOrNull()
+                ?: return DataResult.Error(DataError.Firebase.EMPTY_LIST)
             val orderModel = document.toObject(OrderModel::class.java)!!
             orderModel.id = document.id
             DataResult.Success(orderModel)
@@ -66,7 +67,7 @@ class OrdersServiceImpl @Inject constructor(
         return try {
             val snapshot = collection
                 .whereEqualTo(USER_ID, userId)
-                .whereEqualTo(WEEK, weekTime.getCurrentWeek().minus(1))
+                .whereEqualTo(WEEK, weekTime.getLastWeek())
                 .get()
                 .await()
             if (snapshot.documents.isEmpty()) {
@@ -85,7 +86,7 @@ class OrdersServiceImpl @Inject constructor(
         return try {
             val snapshot = collection
                 .whereEqualTo(USER_ID, userId)
-                .whereEqualTo(WEEK, weekTime.getLastWeek().minus(1))
+                .whereEqualTo(WEEK, weekTime.getTwoWeeksAgo())
                 .get()
                 .await()
             if (snapshot.documents.isEmpty()) {
@@ -100,7 +101,7 @@ class OrdersServiceImpl @Inject constructor(
         }
     }
 
-    private suspend fun insertDefaultModel(): DataResult<OrderModel, DataError.Firebase> {
+    private suspend fun insertDefaultModel(expectedWeek: Int): DataResult<OrderModel, DataError.Firebase> {
         return try {
             val (uid, name, surname) = withContext(Dispatchers.IO) {
                 Triple(
@@ -109,8 +110,10 @@ class OrdersServiceImpl @Inject constructor(
                     dataStore.getStringByKey(SURNAME_KEY)
                 )
             }
+            // La consulta puede haber empezado antes del cierre del domingo.
+            if (weekTime.getCurrentWeek() != expectedWeek) return DataResult.Error(DataError.Firebase.UNKNOWN)
             val orderModelDefault = OrderModel(
-                week = weekTime.getCurrentWeek(),
+                week = expectedWeek,
                 userId = uid,
                 name = name,
                 surname = surname

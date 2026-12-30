@@ -54,6 +54,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reguerta.presentation.screen.OrderDateEffect
 import com.reguerta.presentation.R
 import com.reguerta.presentation.composables.ReguertaAlertDialog
 import com.reguerta.presentation.composables.ReguertaHomeTopBar
@@ -92,6 +93,7 @@ fun homeScreen(
 ) {
     val viewModel = hiltViewModel<HomeViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    OrderDateEffect(viewModel::refreshDate)
     val configViewModel: ConfigViewModel = hiltViewModel()
     LaunchedEffect(Unit) {
         configViewModel.loadConfig()

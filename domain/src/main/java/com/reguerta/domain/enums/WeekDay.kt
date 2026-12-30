@@ -63,16 +63,8 @@ fun WeekDay.afterDays(): List<WeekDay> =
 fun WeekDay.beforeDays(): List<WeekDay> =
     WeekDay.all.filter { it.ordinal < this.ordinal }
 
-// --- Reserved day (mismo criterio que iOS): el día siguiente, salvo sábado/domingo -> null ---
-fun reservedDayFor(deliveryDay: WeekDay): WeekDay? =
-    when (deliveryDay) {
-        WeekDay.MON -> WeekDay.TUE
-        WeekDay.TUE -> WeekDay.WED
-        WeekDay.WED -> WeekDay.THU
-        WeekDay.THU -> WeekDay.FRI
-        WeekDay.FRI -> WeekDay.SAT
-        WeekDay.SAT, WeekDay.SUN -> null
-    }
+// El día posterior queda reservado si todavía pertenece a la semana de reparto.
+fun reservedDayFor(deliveryDay: WeekDay): WeekDay? = WeekDay.entries.getOrNull(deliveryDay.ordinal + 1)
 
 fun WeekDay.isReservedDayFor(deliveryDay: WeekDay): Boolean =
     this == reservedDayFor(deliveryDay)

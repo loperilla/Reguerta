@@ -1,18 +1,23 @@
 package com.reguerta.domain.model
 
-import com.reguerta.data.firebase.firestore.orders.OrdersService
 import com.reguerta.data.firebase.firestore.orderlines.OrderLinesService
+import com.reguerta.data.firebase.firestore.orders.OrderModel
+import com.reguerta.data.firebase.firestore.orders.OrdersService
 import com.reguerta.data.firebase.firestore.products.ProductsService
+import com.reguerta.data.firebase.model.DataError
 import com.reguerta.data.firebase.model.DataResult
 import com.reguerta.domain.model.mapper.toDomain
 import com.reguerta.domain.model.mapper.toDto
 import com.reguerta.domain.model.mapper.toOrderLineDto
 import com.reguerta.domain.model.mapper.toReceived
+import com.reguerta.domain.time.ClockProvider
+import javax.inject.Inject
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
 
 /*****
  * Project: Reguerta
@@ -24,100 +29,96 @@ import javax.inject.Inject
 class NewOrderModel @Inject constructor(
     private val productService: ProductsService,
     private val orderService: OrdersService,
-    private val orderLinesService: OrderLinesService
+    private val orderLinesService: OrderLinesService,
+    private val clock: ClockProvider
 ) {
-    private var order: Order? = null
+    private data class LoadedOrder(val header: OrderModel, val window: OrderWindow)
 
-    suspend fun checkIfExistOrderInFirebase(): Result<Boolean> {
-        return when (val result = orderService.getOrderByUserId()) {
+    @Volatile
+    private var loaded: LoadedOrder? = null
+
+    suspend fun loadOrder(period: OrderWindow): Result<Boolean> {
+        loaded = null
+        if (period.date != clock.today()) return Result.failure(IllegalStateException("El día ha cambiado"))
+        val result = when (period.phase) {
+            OrderPhase.RESERVED -> return Result.success(false)
+            OrderPhase.PREVIOUS -> orderService.getLastOrderByUserId()
+            OrderPhase.OPEN -> orderService.getOrCreateCurrentOrder(period.week)
+        }
+        return when (result) {
             is DataResult.Success -> {
-                val currentOrder = result.data.toDto()
-                order = currentOrder
-                checkIfHasFirebaseOrderLines(currentOrder.id)
+                val hasLines = orderLinesService.checkIfExistOrderInFirebase(result.data.id)
+                currentCoroutineContext().ensureActive()
+                if (hasLines.isSuccess) loaded = LoadedOrder(result.data, period)
+                hasLines
             }
-
             is DataResult.Error -> {
-                order = null
-                Result.failure(IllegalStateException("No se pudo obtener el pedido actual en Firebase"))
+                if (period.phase == OrderPhase.PREVIOUS && result.error == DataError.Firebase.EMPTY_LIST) {
+                    Result.success(false)
+                } else {
+                    Result.failure(IllegalStateException("No se pudo consultar el pedido"))
+                }
             }
         }
     }
 
-    suspend fun checkIfExistLastWeekOrderInFirebase(): Result<Boolean> {
-        return when (val result = orderService.getLastOrderByUserId()) {
-            is DataResult.Error -> {
-                order = null
-                Result.failure(Exception("Order not found in firebase"))
-            }
-            is DataResult.Success -> {
-                val lastWeekOrder = result.data.toDto()
-                order = lastWeekOrder
-                checkIfHasFirebaseOrderLines(lastWeekOrder.id)
-            }
-        }
+    // Una cabecera anterior nunca se convierte en un carrito, aunque esté vacía.
+    private fun editableOrder(): OrderModel? {
+        val (header, period) = loaded ?: return null
+        if (period.phase != OrderPhase.OPEN || period.date != clock.today()) return null
+        return header.takeIf { it.week == period.week }
     }
 
-    private suspend fun checkIfHasFirebaseOrderLines(orderId: String): Result<Boolean> =
-        orderLinesService.checkIfExistOrderInFirebase(orderId)
+    fun canEdit(): Boolean = editableOrder() != null
 
     suspend fun getOrderLines(): Flow<List<OrderLineProduct>> {
-        val currentOrder = order ?: return flowOf(emptyList())
+        val currentOrder = loaded?.header ?: return flowOf(emptyList())
         return orderLinesService.getOrderLines(currentOrder.id).map {
             it.map { orderLineDTO -> orderLineDTO.toOrderLine() }
         }
     }
 
     suspend fun deleteOrderLineLocal(productId: String) =
-        order?.let { currentOrder ->
+        editableOrder()?.let { currentOrder ->
             orderLinesService.deleteOrderLine(currentOrder.id, productId)
         }
 
     suspend fun updateProductStock(productId: String, newQuantity: Int) =
-        order?.let { currentOrder ->
+        editableOrder()?.let { currentOrder ->
             orderLinesService.updateQuantity(currentOrder.id, productId, newQuantity)
         }
 
     suspend fun addLocalOrderLine(productId: String, productCompany: String) {
-        order?.let { currentOrder ->
+        editableOrder()?.let { currentOrder ->
             orderLinesService.addOrderLineInDatabase(currentOrder.id, productId, productCompany)
         }
     }
 
     suspend fun pushOrderLinesToFirebase(listToPush: List<ProductWithOrderLine>): Result<Unit> {
-        val currentOrder = order ?: return Result.failure(
+        val currentOrder = editableOrder() ?: return Result.failure(
             IllegalStateException("No hay pedido activo para subir líneas")
         )
-        val dtoList = listToPush.map {
-            it.toOrderLineDto().copy(orderId = currentOrder.id)
+        val matchesOrder = listToPush.all {
+            it.getOrderId() == currentOrder.id && it.getWeek() == currentOrder.week
         }
-        return orderLinesService.addOrderLineInFirebase(dtoList).fold(
-            onSuccess = {
-                Result.success(Unit)
-            },
-            onFailure = {
-                Result.failure(it)
-            }
-        )
+        if (listToPush.isEmpty() || !matchesOrder) {
+            return Result.failure(IllegalStateException("El carrito no corresponde al pedido actual"))
+        }
+        return orderLinesService.addOrderLineInFirebase(listToPush.map { it.toOrderLineDto() })
     }
 
-    suspend fun getOrderLinesFromCurrentWeek(): Flow<List<OrderLineReceived>> {
-        val currentOrder = order ?: return flowOf(emptyList())
+    suspend fun observeOrderLines(): Flow<List<OrderLineReceived>> {
+        val currentOrder = loaded?.header ?: return flowOf(emptyList())
         return orderLinesService.getOrdersByOrderId(currentOrder.id).map { result ->
-            val listReturn = mutableListOf<OrderLineReceived>()
-            result.onSuccess { orderLines ->
-                orderLines.forEach { model ->
-                    val product =
-                        productService.getProductById(model.productId.orEmpty()).getOrThrow()
-                            .toDomain()
-                    listReturn.add(model.toReceived(product, currentOrder))
-                }
+            result.getOrThrow().map { line ->
+                val product = productService.getProductById(line.productId.orEmpty()).getOrThrow().toDomain()
+                line.toReceived(product, currentOrder.toDto())
             }
-            listReturn
         }
     }
 
     suspend fun deleteOrder(): Result<Unit> {
-        val currentOrder = order ?: return Result.failure(
+        val currentOrder = editableOrder() ?: return Result.failure(
             IllegalStateException("No hay pedido activo para borrar")
         )
 
@@ -125,7 +126,7 @@ class NewOrderModel @Inject constructor(
             onSuccess = {
                 when (orderService.deleteOrder(currentOrder.id)) {
                     is DataResult.Success -> {
-                        order = null
+                        if (loaded?.header === currentOrder) loaded = null
                         Result.success(Unit)
                     }
                     is DataResult.Error -> Result.failure(

@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reguerta.presentation.screen.OrderDateEffect
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
@@ -118,6 +119,7 @@ fun newOrderScreen(
 ) {
     val viewModel = hiltViewModel<NewOrderViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
+    OrderDateEffect(viewModel::refreshDate)
 
     if (state.goOut) {
         navigateTo(Routes.HOME.ROOT.route)
@@ -161,6 +163,11 @@ fun newOrderScreen(
         )
     }
 
+    OrderContent(state, viewModel::onEvent)
+}
+
+@Composable
+fun OrderContent(state: NewOrderState, onEvent: (NewOrderEvent) -> Unit) {
     Box(modifier = Modifier.fillMaxSize()) {
         when (state.uiState) {
             NewOrderUiMode.LOADING -> {
@@ -177,7 +184,7 @@ fun newOrderScreen(
                 Screen {
                     NewOrderScreen(
                         state = state,
-                        onEvent = viewModel::onEvent
+                        onEvent = onEvent
                     )
                 }
             }
@@ -186,7 +193,7 @@ fun newOrderScreen(
                 Screen {
                     ExistingOrderScreen(
                         state = state,
-                        onEvent = viewModel::onEvent
+                        onEvent = onEvent
                     )
                 }
             }
@@ -195,18 +202,12 @@ fun newOrderScreen(
                 Screen {
                     LastOrderScreen(
                         state = state,
-                        onEvent = viewModel::onEvent
+                        onEvent = onEvent
                     )
                 }
             }
-            NewOrderUiMode.ERROR -> {
-                Timber.i("SYNC_UI: Error visible. Mensaje: ${state.errorMessage}")
-                Screen {
-                    NoOrderScreen(
-                        onEvent = viewModel::onEvent
-                    )
-                    // Opcional: muestra mensaje de error más explícito usando state.errorMessage
-                }
+            NewOrderUiMode.EMPTY, NewOrderUiMode.RESERVED, NewOrderUiMode.ERROR -> Screen {
+                NoOrderScreen(onEvent = onEvent, mode = state.uiState)
             }
         }
     }
@@ -214,8 +215,9 @@ fun newOrderScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoOrderScreen(
-    onEvent: (NewOrderEvent) -> Unit
+private fun NoOrderScreen(
+    onEvent: (NewOrderEvent) -> Unit,
+    mode: NewOrderUiMode
 ) {
     ReguertaScaffold(
         topBar = {
@@ -240,7 +242,12 @@ fun NoOrderScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     TextTitle(
-                        text = "No hay ningún pedido registrado.",
+                        text = when (mode) {
+                            NewOrderUiMode.RESERVED ->
+                                "Hoy los productores actualizan sus productos. Podrás pedir a partir de mañana."
+                            NewOrderUiMode.EMPTY -> "No hay ningún pedido registrado."
+                            else -> "No se pudo consultar el pedido. Vuelve a intentarlo."
+                        },
                         textColor = MaterialTheme.colorScheme.onErrorContainer,
                         textAlignment = TextAlign.Center
                     )

@@ -3,6 +3,8 @@ package com.reguerta.presentation.screen.received_orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reguerta.domain.model.fullOrderName
+import com.reguerta.domain.time.ClockProvider
+import java.time.DayOfWeek
 import com.reguerta.domain.usecase.containers.GetAllContainersUseCase
 import com.reguerta.domain.usecase.measures.GetAllMeasuresUseCase
 import com.reguerta.domain.usecase.orderlines.OrderReceivedModel
@@ -34,6 +36,7 @@ import javax.inject.Inject
 class ReceivedOrdersViewModel @Inject constructor(
     private val getAllMeasuresUseCase: GetAllMeasuresUseCase,
     private val getAllContainersUseCase: GetAllContainersUseCase,
+    private val clock: ClockProvider,
     private val orderReceivedModel: OrderReceivedModel
 ) : ViewModel() {
 
@@ -42,6 +45,7 @@ class ReceivedOrdersViewModel @Inject constructor(
     val state: StateFlow<ReceivedOrdersState> = _state.asStateFlow()
 
     private var ordersJob: Job? = null
+    private var weekStart = clock.today().with(DayOfWeek.MONDAY)
     private var hasForcedReload = false
 
     init {
@@ -74,6 +78,14 @@ class ReceivedOrdersViewModel @Inject constructor(
                 _state.update { it.copy(measures = measures, containers = containers) }
             }
         }
+    }
+
+    fun refreshDate() {
+        val monday = clock.today().with(DayOfWeek.MONDAY)
+        if (weekStart == monday) return
+        weekStart = monday
+        _state.update { it.copy(isLoading = true, ordersByUser = emptyMap(), ordersByProduct = emptyMap()) }
+        startOrdersCollector()
     }
 
     private fun startOrdersCollector() {

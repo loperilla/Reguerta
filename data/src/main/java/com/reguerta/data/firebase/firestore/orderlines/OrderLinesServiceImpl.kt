@@ -116,7 +116,7 @@ class OrderLinesServiceImpl @Inject constructor(
         val companyName = withContext(Dispatchers.IO) { dataStore.getStringByKey(COMPANY_NAME_KEY) }
         val subscription = collection
             .whereEqualTo(COMPANY_NAME, companyName)
-            .whereEqualTo(WEEK, time.getCurrentWeek().minus(1))
+            .whereEqualTo(WEEK, time.getLastWeek())
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     error.printStackTrace()

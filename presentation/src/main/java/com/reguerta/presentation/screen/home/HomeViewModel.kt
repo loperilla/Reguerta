@@ -119,6 +119,13 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun refreshDate() {
+        val today = getCurrentDayOfWeekUseCase()
+        _state.update {
+            if (it.currentDay == today) it else it.copy(currentDay = today, showBlockedDayDialog = false)
+        }
+    }
+
     fun setFirstRunFalse() {
         viewModelScope.launch(Dispatchers.IO) {
             dataStore.setIsFirstRun(false)
