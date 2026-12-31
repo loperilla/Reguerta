@@ -30,8 +30,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.SecureTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.style.TextAlign
 import com.reguerta.presentation.state.hasError
 import com.reguerta.presentation.state.UiError
@@ -105,11 +114,7 @@ fun ReguertaPasswordInput(
                 )
             }
         },
-        visualTransformation = if (isPasswordVisible) {
-            VisualTransformation.None
-        } else {
-            PasswordVisualTransformation()
-        },
+        passwordMode = if (isPasswordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         modifier = modifier
     )
 }
@@ -150,7 +155,7 @@ private fun ReguertaInput(
     imeAction: ImeAction = ImeAction.Default,
     suffixValue: String = "",
     trailingIcon: @Composable (() -> Unit)? = null,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    passwordMode: TextObfuscationMode? = null
 ) {
     val textColor = if (text.isEmpty()) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -180,57 +185,92 @@ private fun ReguertaInput(
     Column(
         verticalArrangement = Arrangement.spacedBy(Dimens.Spacing.sm)
     ) {
-        TextField(
-            value = text,
-            onValueChange = onTextChange,
-            colors = colors,
-            isError = showError,
-            singleLine = true,
-            trailingIcon = trailingIcon,
-            shape = RoundedCornerShape(Dimens.Components.Input.cornerRadius),
-            label = {
+        val inputModifier = modifier.heightIn(min = Dimens.Components.Input.minHeight)
+            .onFocusChanged { if (!it.isFocused) touched = true }
+        val shape = RoundedCornerShape(Dimens.Components.Input.cornerRadius)
+        val options = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction)
+        val label: @Composable () -> Unit = {
+            TextBody(text = labelText, style = Dimens.Components.Input.labelStyle)
+        }
+        val placeholder: @Composable () -> Unit = {
+            if (text.isEmpty() && placeholderText.isNotEmpty()) {
                 TextBody(
-                    text = labelText,
-                    style = Dimens.Components.Input.labelStyle
+                    text = placeholderText,
+                    style = Dimens.Components.Input.textStyle,
+                    textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 )
-            },
-            textStyle = Dimens.Components.Input.textStyle,
-            placeholder = {
-                if (text.isEmpty() && placeholderText.isNotEmpty()) {
-                    TextBody(
-                        text = placeholderText,
-                        style = Dimens.Components.Input.textStyle,
-                        textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                    )
-                }
-            },
-            visualTransformation = visualTransformation,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType,
-                imeAction = imeAction
-            ),
-            suffix = {
-                if (suffixValue.isNotEmpty()) {
-                    TextBody(
-                        text = suffixValue,
-                        style = Dimens.Components.Input.textStyle,
-                        textColor = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            },
-            supportingText = {
-                if (showError) {
-                    TextBody(
-                        text = uiError.message,
-                        style = Dimens.Components.Input.supportingStyle,
-                        textColor = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = Dimens.Spacing.xs)
-                    )
-                }
-            },
-            modifier = modifier.heightIn(min = Dimens.Components.Input.minHeight).onFocusChanged { if (!it.isFocused) touched = true }
-        )
+            }
+        }
+        val supporting: @Composable () -> Unit = {
+            if (showError) {
+                TextBody(
+                    text = uiError.message,
+                    style = Dimens.Components.Input.supportingStyle,
+                    textColor = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = Dimens.Spacing.xs)
+                )
+            }
+        }
+        if (passwordMode != null) {
+            SecureTextField(
+                state = rememberInputState(text, onTextChange),
+                inputTransformation = InputTransformation.maxLengthReject(16),
+                textObfuscationMode = passwordMode,
+                modifier = inputModifier,
+                colors = colors,
+                isError = showError,
+                trailingIcon = trailingIcon,
+                shape = shape,
+                label = { label() },
+                textStyle = Dimens.Components.Input.textStyle,
+                placeholder = placeholder,
+                keyboardOptions = options,
+                supportingText = supporting
+            )
+        } else {
+            TextField(
+                value = text,
+                onValueChange = onTextChange,
+                modifier = inputModifier,
+                colors = colors,
+                isError = showError,
+                singleLine = true,
+                trailingIcon = trailingIcon,
+                shape = shape,
+                label = label,
+                textStyle = Dimens.Components.Input.textStyle,
+                placeholder = placeholder,
+                keyboardOptions = options,
+                suffix = {
+                    if (suffixValue.isNotEmpty()) {
+                        TextBody(
+                            text = suffixValue,
+                            style = Dimens.Components.Input.textStyle,
+                            textColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                supportingText = supporting
+            )
+        }
     }
+}
+
+// El ViewModel conserva el valor. No guardar una segunda copia de la contraseña en el estado de la Activity.
+@Composable
+private fun rememberInputState(value: String, onValueChange: (String) -> Unit): TextFieldState {
+    val state = remember { TextFieldState(initialText = value) }
+    val currentValue by rememberUpdatedState(value)
+    val notifyChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != currentValue) notifyChange(text)
+        }
+    }
+    return state
 }
 
 @Composable
@@ -276,8 +316,8 @@ fun CustomPhoneNumberInput(
                 )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = rememberInputState(value, onValueChange),
+                inputTransformation = InputTransformation.maxLengthReject(9),
                 textStyle = textStyle.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
@@ -287,8 +327,7 @@ fun CustomPhoneNumberInput(
                     imeAction = imeAction
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                maxLines = 1
+                lineLimits = TextFieldLineLimits.SingleLine
             )
         }
         if (showSupporting) {
@@ -347,8 +386,7 @@ fun CustomTextField(
                 )
             }
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = rememberInputState(value, onValueChange),
                 textStyle = textStyle.copy(
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
@@ -358,8 +396,7 @@ fun CustomTextField(
                     imeAction = imeAction
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                maxLines = 1
+                lineLimits = TextFieldLineLimits.SingleLine
             )
         }
         if (showSupporting) {
