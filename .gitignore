@@ -38,8 +38,5 @@ google-services.json
 # External native build
 .externalNativeBuild
 
-# Optional: generated images (remove if you want to keep these)
-ic_launcher.xml
+# Play Store artwork
 ic_launcher-playstore.png
-ic_launcher_foreground.webp
-ic_launcher_round.xml

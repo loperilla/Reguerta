@@ -2,10 +2,4 @@
 <resources>
 
     <style name="Theme.Reguerta" parent="android:Theme.Material.Light.NoActionBar" />
-
-    <style name="AppTheme.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/logo</item>
-        <item name="windowSplashScreenBackground">#f3f8e7</item>
-        <item name="postSplashScreenTheme">@style/Theme.Reguerta</item>
-    </style>
 </resources>
