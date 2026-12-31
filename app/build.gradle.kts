@@ -130,7 +130,7 @@ dependencies {
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.espresso)
     androidTestImplementation(libs.compose.ui.test)
-    androidTestImplementation(libs.navigation.testing)
+    androidTestImplementation(libs.uiautomator)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - 2026-12-31 | ♻️ refactor(ui): migrate Compose input fields to state APIs
 
 ### Tests
+- 2026-12-31 | ✅ test(android): verify launcher icons and signed-out startup
 - 2026-12-30 | ✅ test(auth): supply missing view model dependencies
 
 ### Documentation

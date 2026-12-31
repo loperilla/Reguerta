@@ -1,55 +1,37 @@
 package com.reguerta.user
 
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.navigation.compose.ComposeNavigator
-import androidx.navigation.testing.TestNavHostController
-import com.reguerta.presentation.navigation.MainNavigation
-import com.reguerta.presentation.navigation.Routes
+import androidx.test.core.app.ActivityScenario
+import androidx.test.uiautomator.UiAutomatorTestScope
+import androidx.test.uiautomator.uiAutomator
+import com.reguerta.data.firebase.firestore.FirestoreEnvironment
+import com.reguerta.data.firebase.firestore.FirestoreManager
 import com.reguerta.testutils.ReguertaAndroidTest
-import com.reguerta.user.robots.FirstScreenRobot
 import dagger.hilt.android.testing.HiltAndroidTest
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 
-/*****
- * Project: Reguerta
- * From: com.reguerta.user
- * Created By Manuel Lopera on 30/1/24 at 10:54
- * All rights reserved 2024
- */
 @HiltAndroidTest
 class MainActivityTest : ReguertaAndroidTest() {
+    @Test
+    fun firstScreenIsDisplayed() = withMainActivity {
+        onElement { text?.toString() == "La RegÜerta" }
+        onElement { text?.toString() == "Entrar a la app" }
+    }
 
-    @get:Rule
-    val composeRule: ReguertaComposeRule = createAndroidComposeRule<MainActivity>()
-    private lateinit var navController: TestNavHostController
+    @Test
+    fun loginScreenIsDisplayed() = withMainActivity {
+        onElement { text?.toString() == "Entrar a la app" }.click()
+        onElement { text?.toString() == "Introduce tus credenciales" }
+        onElement { text?.toString() == "Iniciar sesión" }
+    }
 
-    @Before
-    override fun setUp() {
-        super.setUp()
-        composeRule.setContent {
-            navController = TestNavHostController(LocalContext.current)
-            navController.navigatorProvider.addNavigator(ComposeNavigator())
-            MainNavigation(navController = navController, startDestination = Routes.AUTH.FIRST_SCREEN.route)
+    private fun withMainActivity(checkScreen: UiAutomatorTestScope.() -> Unit) {
+        // HiltTestApplication replaces ReguertaApp, which normally selects the environment before launch.
+        val previousEnvironment = FirestoreManager.currentEnvironment
+        FirestoreManager.setEnvironment(FirestoreEnvironment.DEVELOP)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { uiAutomator(checkScreen) }
+        } finally {
+            FirestoreManager.currentEnvironment = previousEnvironment
         }
-    }
-
-    @Test
-    fun firstScreenIsDisplayed() {
-        FirstScreenRobot(composeRule)
-            .assertIsDisplayed()
-
-        navController.assertCurrentRouteName(Routes.AUTH.LOGIN.route)
-    }
-
-    @Test
-    fun loginScreenIsDisplayed() {
-        FirstScreenRobot(composeRule)
-            .assertIsDisplayed()
-            .navigateToLogin()
-
-        navController.assertCurrentRouteName(Routes.AUTH.LOGIN.route)
     }
 }
