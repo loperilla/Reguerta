@@ -73,7 +73,7 @@ class OrderWindowTest {
         coEvery { orders.getOrCreateCurrentOrder(53) } returns DataResult.Success(OrderModel(id = "pedido", week = 53))
         coEvery { lines.checkIfExistOrderInFirebase("pedido") } returns Result.success(false)
         coEvery { lines.addOrderLineInFirebase(any()) } returns Result.success(Unit)
-        model.loadOrder(window).getOrThrow()
+        assertFalse(model.loadOrder(window).getOrThrow())
         assertTrue(model.pushOrderLinesToFirebase(basket(52)).isFailure)
         assertTrue(model.pushOrderLinesToFirebase(basket(53, "otro")).isFailure)
         assertTrue(model.pushOrderLinesToFirebase(basket(53)).isSuccess)

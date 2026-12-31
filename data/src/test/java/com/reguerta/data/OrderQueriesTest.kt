@@ -58,7 +58,7 @@ class OrderQueriesTest {
         for ((monday, previous) in listOf("2025-12-29" to 52, "2027-01-04" to 53)) {
             clock.setTestDate(LocalDate.parse(monday))
             assertEquals(1, clock.getCurrentWeek())
-            lines.getOrdersByCompanyAndWeek().first().getOrThrow()
+            assertEquals(0, lines.getOrdersByCompanyAndWeek().first().getOrThrow().size)
             orders.getOrderByUserId("test")
             verify(exactly = 2) { query.whereEqualTo(WEEK, previous) }
         }
