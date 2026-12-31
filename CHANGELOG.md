@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - 2026-07-30 | 📝 docs(android): add project documentation
 
 ### Maintenance
+- 2026-12-31 | 📦 build(deps): update KSP to 2.3.16
 - 2026-12-31 | 📦 build(gradle): upgrade the wrapper to 9.9.4
 - 2026-12-31 | 📦 build(deps): update Android libraries and compile SDK to 37.1
 - 2026-12-30 | 📦 build(android): bump version to 0.2.1.18 (38)

@@ -126,6 +126,8 @@ dependencies {
     }
     // Hilt Testing
     androidTestImplementation(libs.hilt.android.testing)
+    kspAndroidTest(libs.hilt.compiler)
+    kspAndroidTest(libs.kotlin.metadata.jvm)
 
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.espresso)
