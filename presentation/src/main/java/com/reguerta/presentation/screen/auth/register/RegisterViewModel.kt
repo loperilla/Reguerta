@@ -11,12 +11,14 @@ import com.reguerta.presentation.device.DeviceSnapshotFactory
 import com.reguerta.presentation.type.isValidEmail
 import com.reguerta.presentation.type.isValidPassword
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import timber.log.Timber
 import javax.inject.Inject
 
 /*****
@@ -122,8 +124,12 @@ class RegisterViewModel @Inject constructor(
         }
         val deviceId = getOrCreateDeviceIdUseCase()
         val snapshot = DeviceSnapshotFactory.create(deviceId)
-        runCatching {
+        try {
             updateUserDeviceSnapshotUseCase(userId, snapshot)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.w("DEVICE_SNAPSHOT: fallo tras el registro (%s)", error.javaClass.simpleName)
         }
     }
 }

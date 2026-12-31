@@ -156,6 +156,7 @@ class LoginViewModel @Inject constructor(
                             viewModelScope.launch(Dispatchers.IO) {
                                 reportDeviceSnapshot()
                             }
+                            Unit
                         },
                         onFailure = { result ->
                             _state.update {
