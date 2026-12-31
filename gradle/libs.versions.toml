@@ -1,16 +1,16 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 android-junit5 = "2.0.2"
-androidx-activity = "1.13.0"
+androidx-activity = "1.13.1"
 androidx-constraintlayout = "1.1.2"
-androidx-lifecycle = "2.11.0"
+androidx-lifecycle = "2.11.1"
 androidx-navigation = "2.10.2"
 androidx-test-espresso = "3.7.0"
 androidx-test-ext = "1.3.0"
 appcompat = "1.8.0"
 coil = "2.7.0"
-kotlin = "2.4.21"
-core-ktx = "1.19.1"
+kotlin = "2.5.0"
+core-ktx = "1.20.0"
 junit = "4.13.2"
 jupiter-junit = "6.1.3"
 kotlinx-coroutines-test = "1.11.0"
@@ -22,12 +22,12 @@ firebase-perf-ktx = "21.0.5"
 firebase-abt = "24.0.0"
 lottie = "6.7.1"
 firebase-common-ktx = "21.0.0"
-lifecycle-process = "2.11.0"
-core = "1.19.1"
+lifecycle-process = "2.11.1"
+core = "1.20.0"
 javapoet = "1.13.0"
-animation = "1.12.1"
-compose-material-core = "1.7.1"
-compose-ui-test = "1.12.1"
+animation = "1.13.1"
+compose-material-core = "1.7.2"
+compose-ui-test = "1.13.1"
 
 [libraries]
 #Compose
@@ -37,9 +37,9 @@ androidx-runner = { module = "androidx.test:runner", version.ref = "runner" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 assertk = "com.willowtreeapps.assertk:assertk:0.28.1"
 coil = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
-compose-bom = "androidx.compose:compose-bom:2026.09.00"
+compose-bom = "androidx.compose:compose-bom:2026.12.00"
 compose-constraints = { module = "androidx.constraintlayout:constraintlayout-compose", version.ref = "androidx-constraintlayout" }
-compose-material3 = "androidx.compose.material3:material3:1.4.0"
+compose-material3 = "androidx.compose.material3:material3:1.5.0"
 compose-material_icons_extends = "androidx.compose.material:material-icons-extended:1.7.8"
 compose-navigation = { module = "androidx.navigation:navigation-compose", version.ref = "androidx-navigation" }
 compose-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
@@ -50,26 +50,27 @@ compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
 datastore = "androidx.datastore:datastore-preferences:1.3.0"
-firebase-bom = { module = "com.google.firebase:firebase-bom", version = "35.1.0" }
+firebase-bom = { module = "com.google.firebase:firebase-bom", version = "35.3.0" }
 firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics" }
 firebase-database = { module = "com.google.firebase:firebase-database" }
 firebase-firestore = { module = "com.google.firebase:firebase-firestore" }
 firebase-storage = { module = "com.google.firebase:firebase-storage" }
-hilt-android = { module = "com.google.dagger:hilt-android", version = "2.60.1" }
-hilt-android-testing = { module = "com.google.dagger:hilt-android-testing", version = "2.60.1" }
-hilt-compiler = { module = "com.google.dagger:hilt-compiler", version = "2.60.1" }
+hilt-android = { module = "com.google.dagger:hilt-android", version = "2.61" }
+hilt-android-testing = { module = "com.google.dagger:hilt-android-testing", version = "2.61" }
+hilt-compiler = { module = "com.google.dagger:hilt-compiler", version = "2.61" }
 hilt-navigation = "androidx.hilt:hilt-navigation-compose:1.4.0"
 junit = { module = "junit:junit", version.ref = "junit" }
 jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "jupiter-junit" }
 jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "jupiter-junit" }
 jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "jupiter-junit" }
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-test" }
 lifecycle-compose-runtime = { module = "androidx.lifecycle:lifecycle-runtime-compose" }
 lifecycle-compose-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-compose" }
 lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "androidx-lifecycle" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
-mockk = "io.mockk:mockk:1.14.12"
+mockk = "io.mockk:mockk:1.14.13"
 navigation-testing = { module = "androidx.navigation:navigation-testing", version.ref = "androidx-navigation" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room-version" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room-version" }
@@ -122,8 +123,8 @@ androidLibrary = { id = "com.android.library", version.ref = "agp" }
 androidx-room = { id = "androidx.room", version = "2.8.5" }
 ben-manes-versions = "io.github.ben-manes.versions:0.67.0"
 kspPlugin = { id = "com.google.devtools.ksp", version.ref = "ksp" }
-hilt = { id = "com.google.dagger.hilt.android", version = "2.60.1" }
-google-services = { id = "com.google.gms.google-services", version = "4.5.0" }
+hilt = { id = "com.google.dagger.hilt.android", version = "2.61" }
+google-services = { id = "com.google.gms.google-services", version = "4.6.0" }
 crashlytics = { id = "com.google.firebase.crashlytics", version = "3.0.8" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-version-catalog-update = "nl.littlerobots.version-catalog-update:1.1.2"
+version-catalog-update = "nl.littlerobots.version-catalog-update:1.1.3"

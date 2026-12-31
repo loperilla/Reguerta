@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "$GROUP_ID.presentation"
-    compileSdk = configCompileSdkVersion
+    compileSdk {
+        version = release(configCompileSdkVersion) {
+            minorApiLevel = configCompileSdkMinor
+        }
+    }
 
     defaultConfig {
         minSdk = configMinSdkVersion

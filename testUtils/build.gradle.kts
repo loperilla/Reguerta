@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "$GROUP_ID.testutils"
-    compileSdk = configCompileSdkVersion
+    compileSdk {
+        version = release(configCompileSdkVersion) {
+            minorApiLevel = configCompileSdkMinor
+        }
+    }
 
     defaultConfig {
         minSdk = configMinSdkVersion

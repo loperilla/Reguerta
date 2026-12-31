@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "$GROUP_ID.localdata"
-    compileSdk = configCompileSdkVersion
+    compileSdk {
+        version = release(configCompileSdkVersion) {
+            minorApiLevel = configCompileSdkMinor
+        }
+    }
     defaultConfig {
         minSdk = configMinSdkVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

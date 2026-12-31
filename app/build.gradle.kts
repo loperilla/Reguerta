@@ -19,7 +19,11 @@ plugins {
 
 android {
     namespace = "$GROUP_ID.user"
-    compileSdk = configCompileSdkVersion
+    compileSdk {
+        version = release(configCompileSdkVersion) {
+            minorApiLevel = configCompileSdkMinor
+        }
+    }
 
     defaultConfig {
         applicationId = "${GROUP_ID}.user"
@@ -101,6 +105,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.androidx.core)
     ksp(libs.hilt.compiler)
+    // Hilt 2.61 pulls a metadata reader that cannot parse Kotlin 2.5 classes.
+    ksp(libs.kotlin.metadata.jvm)
 
     //Firebase
     implementation(platform(libs.firebase.bom))
